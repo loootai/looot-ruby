@@ -178,6 +178,14 @@ RSpec.describe Looot::Client do
       expect(WebMock).to(have_requested(:post, "#{base}/v1/runs").with { |req| body_of(req)["fallback"] == { "prefer" => "reliable" } })
     end
 
+    it "run_job with prefer and fallback: false keeps fallback off" do
+      stub_request(:post, "#{base}/v1/runs").to_return(json({ "runId" => "run_2", "status" => "queued" }, status: 201))
+      client.run_job("people.email.verify", { email: "jane.doe@example.com" }, prefer: "cheapest", fallback: false)
+      expect(WebMock).to(have_requested(:post, "#{base}/v1/runs").with do |req|
+        body_of(req)["fallback"] == { "enabled" => false, "prefer" => "cheapest" }
+      end)
+    end
+
     it "run_job without prefer or fallback sends no fallback key, and passes output through" do
       stub_request(:post, "#{base}/v1/runs").to_return(json({ "runId" => "run_3", "status" => "queued" }, status: 201))
       client.run_job("company.enrich", { domain: "example.com" }, output: { "pin" => "x" }, idempotency_key: "lead-1")
@@ -308,12 +316,15 @@ RSpec.describe Looot::Client do
       expect(waits).to eq([1, 2])
     end
 
-    it "wait_for_run raises a timeout error past the deadline" do
+    it "wait_for_run raises wait_timeout with the last run past the deadline" do
       stub_request(:get, "#{base}/v1/runs/run_1").to_return(json({ "status" => "running" }))
       now = 0.0
       looot = Looot::Client.new(token: "t", sleeper: ->(s) { now += s })
       expect { looot.wait_for_run("run_1", timeout: 3, clock: -> { now }) }
-        .to raise_error(Looot::LoootError) { |e| expect(e.code).to eq("timeout") }
+        .to raise_error(Looot::LoootError) { |e|
+          expect(e.code).to eq("wait_timeout")
+          expect(e.body["status"]).to eq("running")
+        }
     end
 
     it "download_media sends the token to the API host and returns bytes" do
@@ -323,6 +334,16 @@ RSpec.describe Looot::Client do
       run = Looot::Run.new({ "result" => { "media" => { "downloadPath" => "/v1/media-downloads/run_1/m1" } } })
       expect(client.download_media(run)).to eq("PNGDATA")
       expect(stub).to have_been_requested
+    end
+
+    it "download_media keeps a path without a leading slash on the API host" do
+      stub = stub_request(:get, "#{base}/v1/media-downloads/run_1/m1").with(headers: { "Accept" => "*/*" })
+                                                                    .to_return(status: 200, body: "PNGDATA")
+      expect(client.download_media("v1/media-downloads/run_1/m1")).to eq("PNGDATA")
+      expect(stub).to have_been_requested
+      odd = stub_request(:get, "#{base}/@other.example.com/x").to_return(status: 200, body: "ok")
+      client.download_media("@other.example.com/x")
+      expect(odd).to have_been_requested
     end
 
     it "download_media refuses another host so the token stays with the API" do

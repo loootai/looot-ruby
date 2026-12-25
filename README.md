@@ -133,6 +133,8 @@ end
 
 A token route called with no token raises `code: "missing_token"` and sends nothing. A timeout or
 a connection failure raises with `status: 0` and `code: "timeout"` or `"network_error"`.
+`wait_for_run` raises `code: "wait_timeout"` when the run is still going at its own timeout, with the
+last run in `body`.
 
 After a 402, add credits and run again with a new idempotency key.
 
