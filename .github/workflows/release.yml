@@ -28,5 +28,9 @@ jobs:
         run: |
           version=$(ruby -Ilib -e 'require "looot/version"; print Looot::VERSION')
           test "v${version}" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} does not match version ${version}"; exit 1; }
+      - name: Check the CHANGELOG entry is final
+        run: |
+          entry=$(grep -m1 -F "## ${GITHUB_REF_NAME#v} " CHANGELOG.md) || { echo "CHANGELOG.md has no dated entry for ${GITHUB_REF_NAME#v}"; exit 1; }
+          if echo "${entry}" | grep -qi unreleased; then echo "CHANGELOG.md still says: ${entry}"; exit 1; fi
       - run: bundle exec rspec
       - uses: rubygems/release-gem@7f9650160c1a4e7989fdc9855807bdbd421d8b6b # v1.4.1

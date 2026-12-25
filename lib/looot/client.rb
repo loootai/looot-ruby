@@ -132,12 +132,15 @@ module Looot
     # POST /v1/runs with endpointId "job:<job>". Paid. looot picks the provider.
     #
     # prefer goes into fallback.prefer, which turns fallback on. Without prefer and fallback,
-    # a job run does not fall back. Never invent a job id: take it from catalog_overview or a
+    # a job run does not fall back. With fallback: false it stays off and prefer only ranks. Never invent a job id: take it from catalog_overview or a
     # search row's capability.
     def run_job(job, input = {}, prefer: nil, fallback: nil, wait: nil, idempotency_key: nil, output: nil)
       fb = fallback
       unless prefer.nil?
-        fb = fallback.is_a?(Hash) ? camel_keys(fallback).merge(prefer: prefer) : { prefer: prefer }
+        fb = if fallback.is_a?(Hash) then camel_keys(fallback).merge(prefer: prefer)
+             elsif fallback == false then { enabled: false, prefer: prefer }
+             else { prefer: prefer }
+             end
       end
       run("job:#{job}", input, idempotency_key: idempotency_key, wait: wait, fallback: fb, output: output)
     end
@@ -167,7 +170,8 @@ module Looot
     end
 
     # Polls get_run until the status is terminal. Starts at interval seconds and backs off to
-    # max_interval. Raises LoootError code "timeout" past timeout seconds.
+    # max_interval. Raises LoootError code "wait_timeout" past timeout seconds, with the last run in
+    # body. A request that timed out raises code "timeout" instead.
     def wait_for_run(run_id, timeout: 120, interval: 1, max_interval: 5, clock: nil)
       clock ||= -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
       deadline = clock.call + timeout
@@ -178,7 +182,7 @@ module Looot
 
         if clock.call + delay > deadline
           raise LoootError.new("run #{run_id} is still #{current.status} after #{timeout}s",
-                               status: 0, code: "timeout", retryable: true)
+                               status: 0, code: "wait_timeout", body: current.to_h, retryable: true)
         end
         @sleeper.call(delay)
         delay = [delay * 2, max_interval].min
@@ -230,6 +234,7 @@ module Looot
 
         path = target.request_uri
       end
+      path = "/#{path}" unless path.start_with?("/")
       request("GET", path, raw: true)
     end
 
@@ -283,6 +288,7 @@ module Looot
 
       url = build_url(path, query)
       headers = build_headers(public_route, !body.nil?)
+      headers["Accept"] = "*/*" if raw
       payload = body.nil? ? nil : JSON.generate(body)
       attempt = 0
       loop do

@@ -22,7 +22,9 @@ The gem name `looot` was free on RubyGems.org on 2026-10-31 (`GET /api/v1/gems/l
 
 ## Each release
 
-1. Set the version in `lib/looot/version.rb` and move the CHANGELOG entry out of "unreleased".
+1. Set the version in `lib/looot/version.rb` and move the CHANGELOG entry out of "unreleased", for
+   example `## 0.1.0 (2026-11-01)`. The workflow stops when that version is missing from
+   `CHANGELOG.md` or still says unreleased.
 2. Commit to `main`, then tag and push:
 
    ```sh
